@@ -1,0 +1,18 @@
+{
+  "name": "bridge-for-atem",
+  "version": "0.12.3",
+  "description": "Bridge for ATEM — a bridge program between Workbench for ATEM and an ATEM switcher. Trial version.",
+  "main": "bridge.js",
+  "private": true,
+  "scripts": {
+    "start": "node bridge.js",
+    "test": "node tests/run.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "atem-connection": "3.10.3"
+  },
+  "license": "MIT"
+}

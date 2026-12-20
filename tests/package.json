@@ -1,0 +1,11 @@
+{
+  "name": "workbench-for-atem-tests",
+  "private": true,
+  "description": "Automated tests for Workbench for ATEM (jsdom)",
+  "scripts": {
+    "test": "node run_tests.js"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.0"
+  }
+}

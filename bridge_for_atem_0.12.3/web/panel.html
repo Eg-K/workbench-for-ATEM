@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bridge for ATEM</title>
+<style>
+  /* 0.12.1: the look of ATEM Software Control — the same as Workbench. Dark theme only.
+     Values measured from the ASC window (Mac, 14.12.2026); "derived" — chosen to match them and checked
+     for contrast. No font files — system fonts only. */
+  :root {
+    color-scheme: dark;
+    --bg: #282828;          /* window, field and list background */
+    --surface: #2d2d2d;     /* panels and dialogs */
+    --ink: #dbdbdb;         /* labels */
+    --ctl: #d0d0d0;         /* buttons, fields, window title */
+    --muted: #a0a0a0;       /* secondary text (derived) */
+    --line: #474747;        /* separators */
+    --well: #070707;        /* list frame and unfocused field (temporary) */
+    --focus: #9f5412;       /* focused field */
+    --ring: #c8691c;        /* keyboard focus (derived: #9f5412 gives only 2.5:1) */
+    --green: #48c264;
+    --red: #e6432d;
+    --redText: #ff8a78;
+    --amber: #d9a43b;
+    --cyan: #54b9dc;
+    --btn: linear-gradient(#3e3e3e, #2a2a2a);
+    --btnHi: linear-gradient(#474747, #313131);
+    --btnOn: linear-gradient(#999, #8c8c8c);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 1040px; margin: 0 auto; padding: 24px 20px 40px; }
+  button, input { font-family: inherit; font-size: inherit; font-variant-numeric: inherit; }
+  button {
+    height: 25px;
+    padding: 0 12px;
+    color: var(--ctl);
+    background: var(--btn);
+    border: 1px solid #151515;
+    border-radius: 3px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  button:hover:not(:disabled) { background: var(--btnHi); }
+  button:active:not(:disabled) { background: linear-gradient(#2a2a2a, #3a3a3a); }
+  button:disabled { opacity: .4; cursor: default; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+  .muted { color: var(--muted); }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* Lamp and state */
+  .head { display: grid; grid-template-columns: auto 1fr auto; gap: 16px; align-items: center; }
+  .lamp {
+    width: 22px; height: 22px; border-radius: 50%;
+    background: #555;
+    box-shadow: inset 0 0 0 1px #0008;
+    transition: background-color .25s, box-shadow .25s;
+  }
+  .lamp.connected { background: var(--green); box-shadow: 0 0 12px 1px #48c26488; }
+  .lamp.connecting { background: var(--amber); animation: blink 1s steps(2, start) infinite; }
+  .lamp.lost { background: var(--red); }
+  @keyframes blink { to { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) { .lamp.connecting { animation: none; } .key.flash { animation: none; } }
+  /* ASC window title: Light 300, ≈30 px */
+  h1 { font-size: 30px; line-height: 1.2; margin: 0; font-weight: 300; color: var(--ctl); }
+  .sub { margin: 4px 0 0; }
+  .switcher { margin: 0 0 16px; }
+  .actions { display: flex; gap: 8px; }
+
+  /* Macro bank */
+  section { margin-top: 28px; }
+  /* ASC section headings: Light 300, 13 px, no capitals */
+  h2 { font-size: 13px; margin: 0; font-weight: 300; color: var(--ink); }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; min-height: 25px; }
+  .bar .grow { flex: 1; }
+  .bank {
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    gap: 4px;
+    padding: 8px;
+    background: var(--surface);
+    border: 1px solid var(--well);
+    border-radius: 3px;
+  }
+  .key {
+    position: relative;
+    height: auto;
+    min-height: 58px;
+    padding: 4px 6px 6px;
+    border-radius: 3px;
+    border: 1px solid var(--well);
+    background: var(--bg);
+    text-align: left;
+    vertical-align: top;
+    color: var(--muted);
+    overflow: hidden;
+    white-space: normal;
+  }
+  .key:hover:not(:disabled) { background: #333; }
+  .key .n { display: block; font-size: 11px; }
+  .key .t {
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden; font-size: 12px; line-height: 1.25; margin-top: 2px; color: var(--ctl);
+    word-break: break-word;
+  }
+  .key.used { background: var(--btn); border-color: #151515; }
+  .key.used:hover:not(:disabled) { background: var(--btnHi); }
+  .key.used .n { color: var(--ink); font-weight: 600; }
+  .key.running { box-shadow: inset 0 0 0 2px var(--green); }
+  .key.selected, .key.selected:hover:not(:disabled) { background: var(--btnOn); border-color: #151515; }
+  .key.selected .n, .key.selected .t { color: #151515; }
+  .key.flash { animation: flash 1.2s ease-out; }
+  @keyframes flash { from { box-shadow: inset 0 0 0 3px var(--amber); } }
+  .bank.empty { display: block; padding: 24px 18px; color: var(--muted); }
+  .bank.stale .key { opacity: .55; }
+  .detail { min-height: 44px; margin-top: 10px; padding: 8px 2px; }
+  .detail b { font-weight: 600; color: #fff; }
+  progress { width: 220px; height: 6px; vertical-align: middle; accent-color: var(--cyan); }
+
+  /* Backups and log */
+  .cols { display: grid; grid-template-columns: 1fr 1.4fr; gap: 28px; }
+  ul.list {
+    list-style: none; margin: 10px 0 0; padding: 0 10px;
+    background: var(--surface); border: 1px solid var(--well); border-radius: 3px;
+  }
+  ul.list li { padding: 6px 0; border-bottom: 1px solid #383838; font-size: 13px; }
+  ul.list li:last-child { border-bottom: 0; }
+  ul.list li button { height: 21px; padding: 0 8px; font-size: 12px; }
+  .log { max-height: 340px; overflow: auto; }
+  .log li { font-size: 12px; }
+  .log time { color: var(--muted); margin-right: 8px; }
+  .log .error { color: var(--redText); }
+  .log .ok { color: var(--green); }
+  footer { margin-top: 32px; font-size: 12px; }
+  a { color: var(--cyan); }
+  .log .empty { color: var(--muted); }
+  .err { color: var(--redText); margin-top: 8px; min-height: 1.4em; }
+
+  /* Sign-in — like an ASC dialog */
+  .login {
+    position: fixed; inset: 0; display: none; place-items: center;
+    background: #000a;
+  }
+  .login.show { display: grid; }
+  .login form {
+    background: var(--surface);
+    border: 1px solid #191919;
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 1px #424242, inset 0 0 0 2px #313131, 0 2px 10px #000b;
+    padding: 20px 22px 18px;
+    width: min(390px, 92vw);
+  }
+  .login h2 { font-size: 24px; font-weight: 700; color: #fff; margin-bottom: 14px; line-height: 1.2; }
+  .login input {
+    width: 100%; height: 25px; padding: 0 6px; margin: 8px 0 14px;
+    border: 1px solid var(--well); border-radius: 3px; background: var(--bg); color: var(--ctl);
+  }
+  .login input:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+  .login button { color: #fff; font-weight: 600; float: right; }
+  .login .err { clear: both; padding-top: 8px; }
+
+  @media (max-width: 700px) {
+    .head { grid-template-columns: auto 1fr; }
+    .head .actions { grid-column: 1 / -1; }
+    .bank { grid-template-columns: repeat(5, 1fr); }
+    .cols { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <p class="switcher muted" id="switcher">Bridge for ATEM</p>
+
+  <div class="head">
+    <div class="lamp" id="lamp" aria-hidden="true"></div>
+    <div>
+      <h1 id="headline">Contacting the bridge…</h1>
+      <p class="sub muted" id="subline"></p>
+    </div>
+    <div class="actions">
+      <button id="btnConnect" hidden>Connect</button>
+      <button id="btnDisconnect" hidden>Disconnect</button>
+    </div>
+  </div>
+  <p class="err" id="error" role="alert"></p>
+
+  <section aria-labelledby="hMacros">
+    <div class="bar">
+      <h2 id="hMacros">Macros</h2>
+      <span class="muted num" id="count"></span>
+      <span class="grow"></span>
+      <span id="progressBox" hidden><progress id="progress" max="1" value="0"></progress> <span class="muted num" id="progressText"></span></span>
+      <button id="btnLoad">Load list</button>
+      <button id="btnBackup">Back up</button>
+    </div>
+    <div class="bank empty" id="bank">The list is not loaded yet. Loading connects the bridge to the switcher if the connection is closed.</div>
+    <div class="detail" id="detail"></div>
+  </section>
+
+  <section class="cols">
+    <div>
+      <h2>Backups</h2>
+      <ul class="list" id="backups"><li class="muted">None yet.</li></ul>
+    </div>
+    <div>
+      <h2>Log</h2>
+      <ul class="list log" id="log"><li class="empty">Bridge events since this page was opened will appear here.</li></ul>
+    </div>
+  </section>
+
+  <footer class="muted" id="footer"></footer>
+</main>
+
+<div class="login" id="login">
+  <form id="loginForm">
+    <h2>Sign in to the bridge</h2>
+    <label for="pwd" class="muted">Password from the bridge settings</label>
+    <input id="pwd" type="password" autocomplete="current-password" required>
+    <button type="submit">Sign in</button>
+    <p class="err" id="loginError"></p>
+  </form>
+</div>
+
+<script src="/bridge-client.js"></script>
+<script>
+(function () {
+  'use strict';
+  var B = window.AtemBridge;
+  var $ = function (id) { return document.getElementById(id); };
+  var state = { status: null, slots: null, player: null, base: 1, selected: null, bridgeLost: false, idleDeadline: 0, pauseDeadline: 0 };
+
+  function label(index) {
+    return state.base === 0 ? '#' + index : '#' + (index + state.base);
+  }
+  function fullLabel(index) {
+    return state.base === 0 ? '#' + index : '#' + (index + state.base) + ' (index ' + index + ')';
+  }
+  function plural(n, one, many) {
+    return n + ' ' + (n === 1 ? one : many);
+  }
+  function dur(s) {
+    var m = Math.floor(s / 60), r = s % 60;
+    return m > 0 ? (r > 0 ? m + ' min ' + r + ' s' : m + ' min') : r + ' s';
+  }
+  function showError(e) {
+    $('error').textContent = e ? (e.message || String(e)) : '';
+  }
+
+  // ---------- link state ----------
+
+  function applyStatus(s) {
+    state.status = s;
+    state.base = s.slotNumberBase;
+    state.idleDeadline = s.idleLeftS ? Date.now() + s.idleLeftS * 1000 : 0;
+    state.pauseDeadline = s.pauseLeftS ? Date.now() + s.pauseLeftS * 1000 : 0;
+    $('switcher').textContent = s.switcher.name + ', ' + s.switcher.address + (s.switcher.onAir ? ' (on air)' : ' (test)');
+    $('footer').textContent = 'Bridge ' + s.bridgeVersion + '. Restore from a backup, clearing a slot and stopping the bridge are done in Workbench — the Switcher panel.' +
+      (s.workbench ? '' : ' No Workbench file was found next to the bridge.');
+    if (s.workbench) {
+      var a = document.createElement('a');
+      a.href = s.workbench.url;
+      a.textContent = 'Open Workbench (' + s.workbench.file + ')';
+      $('footer').appendChild(document.createTextNode(' '));
+      $('footer').appendChild(a);
+    }
+    render();
+    if (s.status === 'connected' && !state.slots) loadMacros(false);
+  }
+
+  function markStale() {
+    if (!state.slots) return;
+    var live = !state.bridgeLost && state.status && state.status.status === 'connected';
+    $('bank').classList.toggle('stale', !live);
+    $('count').title = live ? '' : 'While the connection is closed, changes on the switcher do not reach this page';
+    var used = state.slots.filter(function (x) { return x.isUsed; }).length;
+    $('count').textContent = used + ' of ' + state.slots.length + ' in use' + (live ? '' : ', the list may be out of date');
+  }
+
+  function render() {
+    markStale();
+    var s = state.status;
+    var lamp = $('lamp');
+    lamp.className = 'lamp';
+    $('btnConnect').hidden = true;
+    $('btnDisconnect').hidden = true;
+    if (state.bridgeLost) {
+      lamp.classList.add('lost');
+      $('headline').textContent = 'The bridge is not responding';
+      $('subline').textContent = 'The bridge program is closed or restarting. This page reconnects by itself.';
+      return;
+    }
+    if (!s) return;
+    if (s.status === 'connected') {
+      lamp.classList.add('connected');
+      $('headline').textContent = 'Switcher connected';
+      var parts = [s.info.productIdentifier, s.info.protocol];
+      if (s.held) parts.push('the connection is held open');
+      else if (state.idleDeadline) parts.push('closes when idle in ' + dur(Math.max(0, Math.ceil((state.idleDeadline - Date.now()) / 1000))));
+      $('subline').textContent = parts.join(', ');
+      $('btnDisconnect').hidden = false;
+    } else if (s.status === 'connecting') {
+      lamp.classList.add('connecting');
+      $('headline').textContent = 'Connecting to the switcher…';
+      $('subline').textContent = s.switcher.address;
+    } else {
+      $('headline').textContent = 'The connection to the switcher is closed';
+      var left = state.pauseDeadline ? Math.max(0, Math.ceil((state.pauseDeadline - Date.now()) / 1000)) : 0;
+      $('subline').textContent = left
+        ? 'The switcher did not answer. The next attempt is possible in ' + dur(left) + '.'
+        : 'The bridge connects by itself when needed.';
+      $('btnConnect').hidden = false;
+    }
+  }
+  setInterval(render, 1000);
+
+  // ---------- macro bank ----------
+
+  function renderBank() {
+    var bank = $('bank');
+    if (!state.slots) return;
+    bank.className = 'bank';
+    bank.textContent = '';
+    state.slots.forEach(function (slot) {
+      var key = document.createElement('button');
+      key.type = 'button';
+      key.className = 'key' + (slot.isUsed ? ' used' : '');
+      key.dataset.index = slot.index;
+      if (state.player && state.player.isRunning && state.player.macroIndex === slot.index) key.classList.add('running');
+      if (state.selected === slot.index) key.classList.add('selected');
+      var n = document.createElement('span');
+      n.className = 'n';
+      n.textContent = label(slot.index);
+      key.appendChild(n);
+      if (slot.isUsed) {
+        var t = document.createElement('span');
+        t.className = 't';
+        t.textContent = slot.name;
+        key.appendChild(t);
+      }
+      key.setAttribute('aria-label', fullLabel(slot.index) + (slot.isUsed ? ': ' + slot.name : ': empty'));
+      key.addEventListener('click', function () { select(slot.index); });
+      bank.appendChild(key);
+    });
+    markStale();
+    renderDetail();
+  }
+
+  function select(index) {
+    state.selected = index;
+    var keys = $('bank').querySelectorAll('.key');
+    for (var i = 0; i < keys.length; i++) keys[i].classList.toggle('selected', Number(keys[i].dataset.index) === index);
+    renderDetail();
+  }
+
+  function renderDetail() {
+    var d = $('detail');
+    d.textContent = '';
+    if (state.selected === null || !state.slots) return;
+    var slot = state.slots[state.selected];
+    var b = document.createElement('b');
+    b.textContent = fullLabel(slot.index) + ': ';
+    d.appendChild(b);
+    d.appendChild(document.createTextNode(slot.isUsed ? slot.name : 'empty'));
+    if (slot.isUsed && slot.description) {
+      var span = document.createElement('span');
+      span.className = 'muted';
+      span.textContent = ' — ' + slot.description;
+      d.appendChild(span);
+    }
+    if (slot.hasUnsupportedOps) d.appendChild(document.createTextNode(' (the switcher marked operations as unsupported)'));
+  }
+
+  function loadMacros(userAction) {
+    $('btnLoad').disabled = true;
+    if (userAction) showError(null);
+    return B.macros().then(function (r) {
+      state.slots = r.slots;
+      state.player = r.player;
+      state.base = r.slotNumberBase;
+      $('btnLoad').textContent = 'Reload list';
+      renderBank();
+      return refreshStatus();
+    }).catch(showError).then(function () { $('btnLoad').disabled = false; });
+  }
+
+  // ---------- backups ----------
+
+  function loadBackups() {
+    return B.backups().then(function (r) {
+      var ul = $('backups');
+      ul.textContent = '';
+      if (!r.backups.length) {
+        var li0 = document.createElement('li');
+        li0.className = 'muted';
+        li0.textContent = 'None yet.';
+        ul.appendChild(li0);
+        return;
+      }
+      r.backups.slice(0, 12).forEach(function (b) {
+        var li = document.createElement('li');
+        var when = new Date(b.createdAt).toLocaleString('en-GB');
+        var kinds = { full: '', 'before-write': ', before a write', 'before-restore': ', before a restore', 'before-clear': ', before clearing' };
+        li.textContent = when + ', ' + plural(b.count, 'macro', 'macros') + (b.kind in kinds ? kinds[b.kind] : ', ' + b.kind);
+        li.title = b.name;
+        ul.appendChild(li);
+      });
+    }).catch(showError);
+  }
+
+  function doBackup() {
+    showError(null);
+    $('btnBackup').disabled = true;
+    $('progressBox').hidden = false;
+    $('progress').value = 0;
+    $('progressText').textContent = 'starting…';
+    B.backup().then(function (r) {
+      $('progressText').textContent = 'done: ' + plural(r.count, 'macro', 'macros');
+      return loadBackups().then(refreshStatus);
+    }).catch(function (e) {
+      $('progressBox').hidden = true;
+      showError(e);
+    }).then(function () { $('btnBackup').disabled = false; });
+  }
+
+  // ---------- log ----------
+
+  function addLog(e) {
+    var ul = $('log');
+    var placeholder = ul.querySelector('.empty');
+    if (placeholder) ul.removeChild(placeholder);
+    var li = document.createElement('li');
+    if (e.kind === 'error' || e.kind === 'ok') li.className = e.kind;
+    var t = document.createElement('time');
+    t.textContent = new Date(e.time).toLocaleTimeString('en-GB');
+    li.appendChild(t);
+    li.appendChild(document.createTextNode(e.text));
+    ul.insertBefore(li, ul.firstChild);
+    while (ul.children.length > 100) ul.removeChild(ul.lastChild);
+  }
+
+  // ---------- bridge events ----------
+
+  function onEvent(type, data) {
+    if (type === 'status') { state.bridgeLost = false; applyStatus(data); }
+    else if (type === 'log') addLog(data);
+    else if (type === 'macro' && state.slots) {
+      state.slots[data.index] = data;
+      renderBank();
+      var key = $('bank').querySelector('.key[data-index="' + data.index + '"]');
+      if (key) { key.classList.add('flash'); }
+    } else if (type === 'player') { state.player = data; renderBank(); }
+    else if (type === 'progress' && data.op === 'backup') {
+      $('progressBox').hidden = false;
+      $('progress').value = data.done / data.total;
+      $('progressText').textContent = data.done + ' of ' + data.total;
+    } else if (type === 'bridge-lost') { state.bridgeLost = true; render(); }
+    else if (type === 'bridge-back') { state.bridgeLost = false; refreshStatus(); }
+  }
+
+  function refreshStatus() {
+    return B.status().then(applyStatus);
+  }
+
+  // ---------- buttons ----------
+
+  $('btnConnect').addEventListener('click', function () {
+    showError(null);
+    $('btnConnect').disabled = true;
+    B.connect().then(applyStatus).catch(showError).then(function () { $('btnConnect').disabled = false; });
+  });
+  $('btnDisconnect').addEventListener('click', function () {
+    showError(null);
+    B.disconnect().then(applyStatus).catch(showError);
+  });
+  $('btnLoad').addEventListener('click', function () { loadMacros(true); });
+  $('btnBackup').addEventListener('click', doBackup);
+
+  // ---------- start and sign-in ----------
+
+  function start() {
+    B.on(onEvent);
+    refreshStatus().catch(showError);
+    loadBackups();
+  }
+
+  $('loginForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    B.login($('pwd').value).then(function () {
+      $('login').classList.remove('show');
+      $('loginError').textContent = '';
+      start();
+    }).catch(function (e) { $('loginError').textContent = e.message; });
+  });
+
+  B.status().then(function (s) {
+    applyStatus(s);
+    start();
+  }).catch(function (e) {
+    if (e.code === 'LOGIN') {
+      $('login').classList.add('show');
+      $('pwd').focus();
+    } else {
+      state.bridgeLost = true;
+      render();
+      showError(e);
+      setTimeout(function () { location.reload(); }, 5000);
+    }
+  });
+})();
+</script>
+</body>
+</html>
