@@ -1,0 +1,18 @@
+# Switcher data: address, backups, logs — never published
+atem_bridge_data/
+
+# Libraries — installed by the launcher or npm install
+node_modules/
+
+# Your own studio files: switcher XML, screenshots
+private/
+*.xml
+
+# macOS and Windows system files
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+
+# Python cache from the terminal check
+__pycache__/
